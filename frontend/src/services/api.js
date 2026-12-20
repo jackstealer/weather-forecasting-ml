@@ -1,6 +1,8 @@
 import axios from 'axios';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
+
+const MODEL_TIMEOUT = 180000; // the first call loads the model, or even downloads it
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -32,12 +34,12 @@ export const weatherAPI = {
 
   // Make prediction
   predict: async (data) => {
-    return await apiClient.post('/predict', data);
+    return await apiClient.post('/predict', data, { timeout: MODEL_TIMEOUT });
   },
 
   // Generate forecast
   forecast: async (data) => {
-    return await apiClient.post('/forecast', data);
+    return await apiClient.post('/forecast', data, { timeout: MODEL_TIMEOUT });
   },
 
   // Get weather by city

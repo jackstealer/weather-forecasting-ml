@@ -1,183 +1,123 @@
 """
-Train ML models on weather data - Using Combined Dataset
+Train the three classic models on Open-Meteo history.
+
+Run from the repository root:  python -m ml.train
 """
-import os
 import json
-from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+
+import joblib
 import numpy as np
 import pandas as pd
-import joblib
 import sklearn
 import xgboost as xgb
-from sklearn.linear_model import LinearRegression
 from sklearn.ensemble import RandomForestRegressor
+from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.preprocessing import StandardScaler
 
-from config.config import MODELS_DIR, TRAIN_TEST_SPLIT, RANDOM_STATE
-from features import build_features_from_df, FEATURE_COLS
-
-print("=" * 70)
-print("WEATHER FORECASTING - MODEL TRAINING")
-print("=" * 70)
-
-# Load combined dataset
-print("\n📂 Loading weather_data_combined.csv...")
-try:
-    data = pd.read_csv("weather_data_combined.csv", parse_dates=["datetime"])
-    print(f"✅ Loaded: {data.shape}")
-    print(f"   Cities: {data['city'].nunique()}")
-    print(f"   Date range: {data['datetime'].min()} to {data['datetime'].max()}")
-except FileNotFoundError:
-    print("❌ weather_data_combined.csv not found!")
-    print("\nPlease ensure the combined dataset exists.")
-    exit(1)
-except Exception as e:
-    print(f"❌ Error loading data: {e}")
-    exit(1)
-
-# Build features
-print("\n" + "=" * 70)
-print("FEATURE ENGINEERING")
-print("=" * 70)
-
-X = build_features_from_df(data)
-y = data["temperature"]
-
-print(f"✅ Feature matrix: {X.shape}")
-print(f"   Features: {len(FEATURE_COLS)}")
-
-# Temporal train/test split
-print("\n" + "=" * 70)
-print("TRAIN/TEST SPLIT (Temporal)")
-print("=" * 70)
-
-cutoff = int(len(X) * TRAIN_TEST_SPLIT)
-X_train, X_test = X.iloc[:cutoff], X.iloc[cutoff:]
-y_train, y_test = y.iloc[:cutoff], y.iloc[cutoff:]
-
-print(f"Training set: {len(X_train):,} samples")
-print(f"Test set: {len(X_test):,} samples")
-
-# Scale features
-print("\n📏 Scaling features...")
-scaler = StandardScaler()
-X_train_scaled = scaler.fit_transform(X_train)
-X_test_scaled = scaler.transform(X_test)
-
-# Train models
-print("\n" + "=" * 70)
-print("TRAINING MODELS")
-print("=" * 70)
-
-models = {}
-results = {}
-
-# 1. Linear Regression
-print("\n[1/3] Training Linear Regression...")
-lr = LinearRegression()
-lr.fit(X_train_scaled, y_train)
-lr_pred = lr.predict(X_test_scaled)
-
-mae = mean_absolute_error(y_test, lr_pred)
-rmse = np.sqrt(mean_squared_error(y_test, lr_pred))
-r2 = r2_score(y_test, lr_pred)
-
-models["Linear Regression"] = lr
-results["Linear Regression"] = {"MAE": mae, "RMSE": rmse, "R2": r2}
-print(f"  MAE: {mae:.3f}°C | RMSE: {rmse:.3f}°C | R²: {r2:.4f}")
-
-# 2. Random Forest
-print("\n[2/3] Training Random Forest...")
-rf = RandomForestRegressor(
-    n_estimators=100,
-    max_depth=15,
-    random_state=RANDOM_STATE,
-    n_jobs=-1,
-    verbose=0
+from ml.config.config import (
+    DATA_DIR, FEATURE_NAMES_FILE, METADATA_FILE, MODEL_FILES, MODELS_DIR,
+    RANDOM_STATE, SCALER_FILE, TRAIN_TEST_SPLIT, WORLD_CITIES,
 )
-rf.fit(X_train_scaled, y_train)
-rf_pred = rf.predict(X_test_scaled)
+from ml.features import FEATURE_COLS, build_features_from_df
+from ml.open_meteo import fetch_history
 
-mae = mean_absolute_error(y_test, rf_pred)
-rmse = np.sqrt(mean_squared_error(y_test, rf_pred))
-r2 = r2_score(y_test, rf_pred)
+HISTORY_DAYS = 730
+HOLDOUT_DAYS = 75  # newest days are kept out of training for ml.backtest
+CITY_STEP = 2      # every second city: stays inside Open-Meteo's hourly free limit
+CACHE = DATA_DIR / "history.parquet"
 
-models["Random Forest"] = rf
-results["Random Forest"] = {"MAE": mae, "RMSE": rmse, "R2": r2}
-print(f"  MAE: {mae:.3f}°C | RMSE: {rmse:.3f}°C | R²: {r2:.4f}")
 
-# 3. XGBoost
-print("\n[3/3] Training XGBoost...")
-xgb_model = xgb.XGBRegressor(
-    n_estimators=100,
-    max_depth=10,
-    learning_rate=0.1,
-    random_state=RANDOM_STATE,
-    n_jobs=-1,
-    verbosity=0
-)
-xgb_model.fit(X_train_scaled, y_train)
-xgb_pred = xgb_model.predict(X_test_scaled)
+def load_history() -> pd.DataFrame:
+    """Two years of hourly weather for cities on every continent, cached on disk."""
+    if CACHE.exists():
+        return pd.read_parquet(CACHE)
 
-mae = mean_absolute_error(y_test, xgb_pred)
-rmse = np.sqrt(mean_squared_error(y_test, xgb_pred))
-r2 = r2_score(y_test, xgb_pred)
+    end = datetime.now() - timedelta(days=2)
+    start = end - timedelta(days=HISTORY_DAYS)
+    cities = list(WORLD_CITIES.items())[::CITY_STEP]
 
-models["XGBoost"] = xgb_model
-results["XGBoost"] = {"MAE": mae, "RMSE": rmse, "R2": r2}
-print(f"  MAE: {mae:.3f}°C | RMSE: {rmse:.3f}°C | R²: {r2:.4f}")
+    def load(item):
+        name, pos = item
+        df = fetch_history(pos["lat"], pos["lon"], f"{start:%Y-%m-%d}", f"{end:%Y-%m-%d}")
+        return df.assign(city=name, latitude=pos["lat"], longitude=pos["lon"])
 
-# Results summary
-print("\n" + "=" * 70)
-print("RESULTS SUMMARY")
-print("=" * 70)
+    print(f"Downloading {HISTORY_DAYS} days for {len(cities)} cities...")
+    with ThreadPoolExecutor(4) as pool:
+        data = pd.concat(pool.map(load, cities), ignore_index=True)
+    data.to_parquet(CACHE)
+    return data
 
-best_model = max(results.items(), key=lambda x: x[1]["R2"])
-for name, metrics in results.items():
-    marker = " 🏆" if name == best_model[0] else ""
-    print(f"{name:<22} MAE: {metrics['MAE']:.3f}°C | RMSE: {metrics['RMSE']:.3f}°C | R²: {metrics['R2']:.4f}{marker}")
 
-# Save models
-print("\n" + "=" * 70)
-print("SAVING MODELS")
-print("=" * 70)
+def add_calendar(data: pd.DataFrame) -> pd.DataFrame:
+    local = data["local_time"].dt
+    return data.assign(
+        hour=local.hour, month=local.month,
+        day_of_year=local.day_of_year, day_of_week=local.day_of_week,
+    )
 
-os.makedirs(MODELS_DIR, exist_ok=True)
 
-for name, model in models.items():
-    filename = name.lower().replace(' ', '_') + '_model.pkl'
-    filepath = os.path.join(MODELS_DIR, filename)
-    joblib.dump(model, filepath)
-    print(f"✓ Saved {name}")
+def main() -> None:
+    data = load_history()
+    data = data[data["time"] < data["time"].max() - pd.Timedelta(days=HOLDOUT_DAYS)]
+    # Neighbouring hours are near-duplicates; every third one trains as well and faster.
+    data = data[data["time"].dt.hour % 3 == 0].sort_values("time")
+    data = add_calendar(data)
 
-joblib.dump(scaler, os.path.join(MODELS_DIR, "scaler.pkl"))
-joblib.dump(FEATURE_COLS, os.path.join(MODELS_DIR, "feature_names.pkl"))
-print(f"✓ Saved scaler and feature names")
+    X, y = build_features_from_df(data), data["temperature"]
+    cutoff = int(len(X) * TRAIN_TEST_SPLIT)
+    X_train, X_test = X.iloc[:cutoff], X.iloc[cutoff:]
+    y_train, y_test = y.iloc[:cutoff], y.iloc[cutoff:]
+    print(f"{len(X_train):,} training rows, {len(X_test):,} test rows")
 
-# Save metadata
-metadata = {
-    "trained_at": datetime.now().isoformat(),
-    "sklearn_version": sklearn.__version__,
-    "xgboost_version": xgb.__version__,
-    "num_features": len(FEATURE_COLS),
-    "features": FEATURE_COLS,
-    "split_type": "temporal",
-    "test_split": TRAIN_TEST_SPLIT,
-    "random_state": RANDOM_STATE,
-    "cities": data['city'].unique().tolist(),
-    "num_cities": data['city'].nunique(),
-    "results": results,
-}
+    scaler = StandardScaler()
+    X_train, X_test = scaler.fit_transform(X_train), scaler.transform(X_test)
 
-with open(os.path.join(MODELS_DIR, "metadata.json"), 'w') as f:
-    json.dump(metadata, f, indent=2)
-print(f"✓ Saved metadata")
+    models = {
+        "Linear Regression": LinearRegression(),
+        "Random Forest": RandomForestRegressor(
+            n_estimators=60, max_depth=12, min_samples_leaf=50,
+            random_state=RANDOM_STATE, n_jobs=-1,
+        ),
+        "XGBoost": xgb.XGBRegressor(
+            n_estimators=300, max_depth=6, learning_rate=0.1,
+            subsample=0.7, colsample_bytree=0.7, min_child_weight=50,
+            random_state=RANDOM_STATE, n_jobs=-1,
+        ),
+    }
+    results = {}
+    for name, model in models.items():
+        pred = model.fit(X_train, y_train).predict(X_test)
+        results[name] = {
+            "train_MAE": float(mean_absolute_error(y_train, model.predict(X_train))),
+            "MAE": float(mean_absolute_error(y_test, pred)),
+            "RMSE": float(np.sqrt(mean_squared_error(y_test, pred))),
+            "R2": float(r2_score(y_test, pred)),
+        }
+        joblib.dump(model, MODELS_DIR / MODEL_FILES[name], compress=3)
+        print(f"{name:<20} MAE {results[name]['MAE']:.2f} (train {results[name]['train_MAE']:.2f})  R2 {results[name]['R2']:.3f}")
 
-print("\n" + "=" * 70)
-print("✅ TRAINING COMPLETE!")
-print("=" * 70)
-print(f"\n📊 Dataset: weather_data_combined.csv ({len(data):,} rows)")
-print(f"📁 Models saved to: {MODELS_DIR}/")
-print("\n🚀 Next: streamlit run app.py")
-print("=" * 70)
+    joblib.dump(scaler, MODELS_DIR / SCALER_FILE)
+    joblib.dump(FEATURE_COLS, MODELS_DIR / FEATURE_NAMES_FILE)
+    metadata = {
+        "trained_at": datetime.now().isoformat(),
+        "data_source": "Open-Meteo archive",
+        "trained_until": str(data["time"].iloc[cutoff]),
+        "sklearn_version": sklearn.__version__,
+        "xgboost_version": xgb.__version__,
+        "num_features": len(FEATURE_COLS),
+        "features": FEATURE_COLS,
+        "split_type": "temporal",
+        "test_split": TRAIN_TEST_SPLIT,
+        "random_state": RANDOM_STATE,
+        "cities": data["city"].unique().tolist(),
+        "num_cities": int(data["city"].nunique()),
+        "results": results,
+    }
+    (MODELS_DIR / METADATA_FILE).write_text(json.dumps(metadata, indent=2))
+
+
+if __name__ == "__main__":
+    main()

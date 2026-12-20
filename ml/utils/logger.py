@@ -4,7 +4,7 @@ Logging utility for Weather Forecasting Application
 import logging
 import sys
 from pathlib import Path
-from config.config import LOG_LEVEL, LOG_FORMAT, LOG_FILE, LOGS_DIR
+from ml.config.config import LOG_LEVEL, LOG_FORMAT, LOG_FILE, LOGS_DIR
 
 def setup_logger(name: str = __name__) -> logging.Logger:
     """

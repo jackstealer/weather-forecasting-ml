@@ -1,6 +1,5 @@
 """
 Model management utilities for loading and using trained ML models
-Supports both traditional ML models and Deep Learning models
 """
 import joblib
 import json
@@ -8,19 +7,11 @@ from pathlib import Path
 from typing import Dict, Any, Optional, Tuple
 import pandas as pd
 import numpy as np
-from config.config import (
+from ml.config.config import (
     MODELS_DIR, MODEL_FILES, SCALER_FILE, FEATURE_NAMES_FILE,
     METADATA_FILE, ENSEMBLE_WEIGHTS
 )
-from utils.logger import setup_logger
-
-# Try importing TensorFlow for deep learning support
-try:
-    import tensorflow as tf
-    from tensorflow import keras
-    DL_AVAILABLE = True
-except ImportError:
-    DL_AVAILABLE = False
+from ml.utils.logger import setup_logger
 
 logger = setup_logger(__name__)
 
@@ -29,18 +20,14 @@ class ModelManager:
     
     def __init__(self):
         self.models: Dict[str, Any] = {}
-        self.dl_model: Optional[Any] = None
-        self.dl_scaler: Optional[Any] = None
         self.scaler: Optional[Any] = None
         self.feature_names: list = []
         self.metadata: Dict = {}
-        self.dl_metadata: Dict = {}
         self.loaded: bool = False
-        self.dl_loaded: bool = False
     
     def load_models(self) -> bool:
         """
-        Load all trained models from disk (ML + DL)
+        Load all trained models from disk
         
         Returns:
             True if successful, False otherwise
@@ -86,35 +73,8 @@ class ModelManager:
                     self.metadata = json.load(f)
                 logger.info("Loaded model metadata")
             
-            # Try loading deep learning model
-            if DL_AVAILABLE:
-                dl_model_path = MODELS_DIR / "deep_learning_model.h5"
-                if dl_model_path.exists():
-                    try:
-                        self.dl_model = keras.models.load_model(dl_model_path)
-                        logger.info("Loaded Deep Learning model")
-                        
-                        # Load DL scaler
-                        dl_scaler_path = MODELS_DIR / "dl_scaler.pkl"
-                        if dl_scaler_path.exists():
-                            self.dl_scaler = joblib.load(dl_scaler_path)
-                            logger.info("Loaded DL scaler")
-                        
-                        # Load DL metadata
-                        dl_metadata_path = MODELS_DIR / "dl_metadata.json"
-                        if dl_metadata_path.exists():
-                            with open(dl_metadata_path, 'r') as f:
-                                self.dl_metadata = json.load(f)
-                            logger.info("Loaded DL metadata")
-                        
-                        self.dl_loaded = True
-                    except Exception as e:
-                        logger.warning(f"Failed to load DL model: {e}")
-                        self.dl_loaded = False
-            
             self.loaded = True
-            total_models = len(self.models) + (1 if self.dl_loaded else 0)
-            logger.info(f"Successfully loaded {total_models} models")
+            logger.info(f"Successfully loaded {len(self.models)} models")
             return True
             
         except Exception as e:
@@ -169,31 +129,7 @@ class ModelManager:
         for model_name in self.models.keys():
             predictions[model_name] = self.predict(X, model_name)
         
-        # Get prediction from deep learning model if available
-        if self.dl_loaded and self.dl_model is not None:
-            try:
-                X_scaled = self.dl_scaler.transform(X)
-                dl_pred = self.dl_model.predict(X_scaled, verbose=0).flatten()[0]
-                predictions["Deep Learning"] = float(dl_pred)
-            except Exception as e:
-                logger.warning(f"DL prediction failed: {e}")
-        
-        # Compute weighted ensemble (prioritize DL if available)
-        if "Deep Learning" in predictions:
-            # New ensemble with Deep Learning
-            ensemble = (
-                predictions["Deep Learning"] * 0.40 +  # 40% DL (best)
-                predictions.get("XGBoost", 0) * 0.30 +  # 30% XGBoost
-                predictions.get("Random Forest", 0) * 0.20 +  # 20% RF
-                predictions.get("Linear Regression", 0) * 0.10  # 10% LR
-            )
-        else:
-            # Original ensemble without DL
-            ensemble = sum(
-                predictions.get(m, 0) * w
-                for m, w in ENSEMBLE_WEIGHTS.items()
-                if m in predictions
-            )
+        ensemble = sum(predictions[m] * w for m, w in ENSEMBLE_WEIGHTS.items())
         
         predictions["Ensemble"] = round(ensemble, 2)
         

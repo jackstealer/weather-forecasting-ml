@@ -1,156 +1,226 @@
-import React, { useState, useEffect } from 'react';
-import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom';
-import { Cloud, Activity, BarChart3, Github, Zap } from 'lucide-react';
-import PredictPage from './pages/PredictPage';
-import ForecastPage from './pages/ForecastPage';
-import ComparePage from './pages/ComparePage';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { MaskRise, Odometer, Scramble } from './components/text';
+import Lenis from 'lenis';
+import 'lenis/dist/lenis.css';
+import Compare from './sections/Compare';
+import Forecast from './sections/Forecast';
+import Predict from './sections/Predict';
 import { weatherAPI } from './services/api';
 
-function Navigation() {
-  const location = useLocation();
-  const [apiStatus, setApiStatus] = useState({ loading: true, healthy: false });
+const SCENES = [['home', 'Home'], ['predict', 'Predict'], ['forecast', 'Forecast'], ['compare', 'Compare']];
+const SERVER_DOWN = 'Cannot reach the server. Start it with: python backend/app.py';
+const readable = (e) => (e.error && !/network|timeout|status code/i.test(e.error) ? e.error : SERVER_DOWN);
 
+// 0 to 3: whole numbers while a section fills the screen, fractions in the gaps.
+function scrollProgress() {
+  const sections = SCENES.map(([id]) => document.getElementById(id).getBoundingClientRect());
+  for (let i = sections.length - 1; i >= 0; i--) {
+    if (sections[i].top <= 1) {
+      const next = sections[i + 1];
+      if (!next) return i;
+      const left = sections[i].bottom - innerHeight; // below zero once this section starts to leave
+      const gap = next.top - left;
+      return i + Math.min(1, Math.max(0, -left / gap));
+    }
+  }
+  return 0;
+}
+
+function useWorld(canvas) {
+  const [world, setWorld] = useState(null);
+  const [open, setOpen] = useState(false); // the opening has reached the point where the page appears
   useEffect(() => {
-    const checkHealth = async () => {
+    let instance;
+    let cancelled = false;
+    const still = matchMedia('(prefers-reduced-motion: reduce)');
+    const start = async () => {
       try {
-        const data = await weatherAPI.healthCheck();
-        setApiStatus({ loading: false, healthy: data.status === 'healthy' });
-      } catch (error) {
-        setApiStatus({ loading: false, healthy: false });
+        const [{ World }] = await Promise.all([
+          import('./world/World'),
+          document.fonts.load('800 230px "Martian Mono Variable"', '0123456789.'),
+        ]);
+        if (cancelled) return;
+        instance = new World(canvas.current, {
+          still: still.matches, opening: scrollY < 40, onOpen: () => setOpen(true),
+        });
+        setWorld(instance);
+        if (import.meta.env.DEV) window.world = instance;
+      } catch (e) {
+        document.documentElement.classList.add('no-3d');
+        setOpen(true);
+        console.warn('3D view unavailable, using the plain background.', e);
       }
     };
-    checkHealth();
+    start();
+    return () => {
+      cancelled = true;
+      instance?.dispose();
+    };
   }, []);
-
-  const navItems = [
-    { path: '/', label: 'Predict', icon: Cloud },
-    { path: '/forecast', label: 'Forecast', icon: Activity },
-    { path: '/compare', label: 'Compare', icon: BarChart3 },
-  ];
-
-  return (
-    <nav className="glass-card sticky top-6 z-50 mx-6 mb-6 shadow-2xl">
-      <div className="max-w-7xl mx-auto px-6 py-4">
-        <div className="flex items-center justify-between">
-          {/* Logo */}
-          <div className="flex items-center space-x-3">
-            <div className="relative">
-              <div className="absolute inset-0 bg-gradient-to-r from-blue-500 to-purple-500 rounded-xl blur-lg opacity-50"></div>
-              <div className="relative bg-gradient-to-br from-blue-500 to-indigo-600 p-3 rounded-xl">
-                <Cloud className="w-6 h-6 text-white" />
-              </div>
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
-                Weather AI
-              </h1>
-              <p className="text-xs text-gray-500">ML-Powered Forecasting</p>
-            </div>
-          </div>
-
-          {/* Navigation Links */}
-          <div className="flex items-center space-x-2">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = location.pathname === item.path;
-              return (
-                <Link
-                  key={item.path}
-                  to={item.path}
-                  className={`tab-button ${isActive ? 'tab-active' : 'tab-inactive'}`}
-                >
-                  <div className="flex items-center space-x-2">
-                    <Icon className="w-4 h-4" />
-                    <span>{item.label}</span>
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-
-          {/* Status Indicator */}
-          <div className="flex items-center space-x-3">
-            <div className="flex items-center space-x-2">
-              {apiStatus.loading ? (
-                <div className="w-2 h-2 bg-yellow-400 rounded-full animate-pulse"></div>
-              ) : apiStatus.healthy ? (
-                <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></div>
-              ) : (
-                <div className="w-2 h-2 bg-red-400 rounded-full"></div>
-              )}
-              <span className="text-xs text-gray-600">
-                {apiStatus.loading ? 'Checking...' : apiStatus.healthy ? 'Online' : 'Offline'}
-              </span>
-            </div>
-            <div className="flex items-center space-x-1 text-xs text-gray-500">
-              <Zap className="w-3 h-3" />
-              <span>XGBoost</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </nav>
-  );
+  return [world, open];
 }
 
-function App() {
-  return (
-    <Router>
-      <div className="min-h-screen pb-12">
-        <div className="pt-6">
-          <Navigation />
-          
-          {/* Help Banner */}
-          <div className="max-w-7xl mx-auto px-6 mb-4">
-            <div className="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl p-4 flex items-center justify-between">
-              <div className="flex items-center space-x-3">
-                <div className="bg-blue-500 p-2 rounded-lg">
-                  <Cloud className="w-5 h-5 text-white" />
-                </div>
-                <div>
-                  <div className="font-semibold text-gray-800">Welcome to Weather AI!</div>
-                  <div className="text-sm text-gray-600">Get instant temperature predictions powered by artificial intelligence</div>
-                </div>
-              </div>
-            </div>
-          </div>
-          
-          <main className="max-w-7xl mx-auto px-6">
-            <Routes>
-              <Route path="/" element={<PredictPage />} />
-              <Route path="/forecast" element={<ForecastPage />} />
-              <Route path="/compare" element={<ComparePage />} />
-            </Routes>
-          </main>
-        </div>
-
-        {/* Footer */}
-        <footer className="fixed bottom-0 left-0 right-0 bg-white/80 backdrop-blur-lg border-t border-gray-200 py-3">
-          <div className="max-w-7xl mx-auto px-6 flex items-center justify-between text-sm text-gray-600">
-            <div className="flex items-center space-x-2">
-              <span>Powered by React + Flask + XGBoost</span>
-            </div>
-            <div className="flex items-center space-x-4">
-              <span>1.6M+ training samples</span>
-              <span>•</span>
-              <span>86% accuracy</span>
-              <span>•</span>
-              <span>250+ cities</span>
-            </div>
-            <a
-              href="https://github.com"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center space-x-1 hover:text-blue-600 transition-colors"
-            >
-              <Github className="w-4 h-4" />
-              <span>GitHub</span>
-            </a>
-          </div>
-        </footer>
-      </div>
-    </Router>
-  );
+// Inertial scrolling for wheels and in-page links. Touch keeps the native feel.
+function useSmoothScroll() {
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+    const lenis = new Lenis({
+      lerp: 0.075, wheelMultiplier: 0.9, autoRaf: true, allowNestedScroll: true, anchors: { duration: 2 },
+    });
+    return () => lenis.destroy();
+  }, []);
 }
 
-export default App;
+export default function App() {
+  const canvas = useRef(null);
+  const [world, open] = useWorld(canvas);
+  useSmoothScroll();
+  const [scene, setScene] = useState(0);
+  const [cities, setCities] = useState([]);
+  const [city, setCity] = useState(null);
+  const [weather, setWeather] = useState(null);
+  const [weatherError, setWeatherError] = useState(null);
+  const [info, setInfo] = useState(null);
+  const [infoError, setInfoError] = useState(null);
+  const [method, setMethod] = useState('Chronos-3');
+  const [test, setTest] = useState('results');
+  const [hours, setHours] = useState(48);
+  const [forecast, setForecast] = useState(null);
+  const [forecastState, setForecastState] = useState({ loading: true, error: null });
+  const [attempt, setAttempt] = useState(0);
+  const [active, setActive] = useState(0);
+
+  useEffect(() => {
+    weatherAPI.getCities().then(({ cities: list }) => {
+      setCities(list);
+      setCity(list[0]);
+    }).catch((e) => {
+      setWeatherError(readable(e));
+      setForecastState({ loading: false, error: readable(e) });
+    });
+    weatherAPI.getModelInfo().then(setInfo).catch((e) => setInfoError(readable(e)));
+  }, [attempt]);
+
+  useEffect(() => {
+    if (!city) return undefined;
+    let stale = false;
+    setWeatherError(null);
+    weatherAPI.getWeatherByCoordinates(city.latitude, city.longitude)
+      .then((d) => !stale && setWeather(d.weather))
+      .catch((e) => !stale && setWeatherError(readable(e)));
+    return () => { stale = true; };
+  }, [city]);
+
+  useEffect(() => {
+    if (!city) return undefined;
+    let stale = false;
+    setForecastState({ loading: true, error: null });
+    weatherAPI.forecast({ latitude: city.latitude, longitude: city.longitude, hours_ahead: hours })
+      .then((d) => {
+        if (stale) return;
+        setForecast(d);
+        setActive(0);
+        setForecastState({ loading: false, error: null });
+      })
+      .catch((e) => !stale && setForecastState({ loading: false, error: readable(e) }));
+    return () => { stale = true; };
+  }, [city, hours]);
+
+  // Page to 3D world
+  useEffect(() => {
+    const onScroll = () => {
+      const p = scrollProgress();
+      world?.setProgress(p);
+      setScene(Math.round(p));
+      // Text fades as its scene leaves, so it never slides under the header.
+      SCENES.forEach(([id], i) => {
+        const gone = Math.max(0, Math.abs(p - i) - 0.06) / (p > i ? 0.24 : 0.5);
+        document.getElementById(id).style.setProperty('--shown', Math.max(0, 1 - gone * gone).toFixed(3));
+      });
+    };
+    onScroll();
+    addEventListener('scroll', onScroll, { passive: true });
+    addEventListener('resize', onScroll);
+    return () => {
+      removeEventListener('scroll', onScroll);
+      removeEventListener('resize', onScroll);
+    };
+  }, [world]);
+  useEffect(() => { if (world && weather) world.wind = weather.wind_speed; }, [world, weather]);
+  useEffect(() => { if (world && forecast) {
+    const temps = forecast.forecast.map((p) => p.temperature);
+    world.dial.setForecast(temps);
+    world.station.setForecast(temps);
+  } }, [world, forecast]);
+  useEffect(() => { world?.dial.setActive(active); }, [world, active]);
+  const score = info?.backtest?.[test][method]?.MAE;
+  useEffect(() => { if (world && score != null) world.score.setScore(score.toFixed(2)); }, [world, score]);
+  const onEstimate = useCallback((t) => world?.crystal.setTemperature(t), [world]);
+
+  return (
+    <div className={open ? 'page open' : 'page'}>
+      <canvas ref={canvas} className={`world ${world ? 'world-ready' : ''}`} aria-hidden="true" />
+      {!open && <p className="loading" role="status"><span className="sr-only">Loading</span></p>}
+      <a className="skip" href="#predict">Skip to the tools</a>
+      <header>
+        <a href="#home" className="wordmark">Weather AI</a>
+        <nav aria-label="Sections">
+          {SCENES.map(([id, label], i) => (
+            <a key={id} href={`#${id}`} aria-current={scene === i ? 'true' : undefined}>{label}</a>
+          ))}
+        </nav>
+        <label className="city">
+          <span className="sr-only">City</span>
+          <select
+            value={city?.name ?? ''}
+            disabled={!cities.length}
+            onChange={(e) => setCity(cities.find((c) => c.name === e.target.value))}
+          >
+            {!cities.length && <option value="">No cities loaded</option>}
+            {cities.map((c) => <option key={c.name}>{c.name}</option>)}
+          </select>
+        </label>
+      </header>
+
+      <main>
+        <section id="home" className="scene scene-home" key={open ? 'open' : 'closed'}>
+          <div className="home-title">
+            <MaskRise as="h1" lines={['Tomorrow’s', 'temperature,', 'hour by hour']} />
+          </div>
+          <div className="home-now callout">
+            <span ref={(el) => { if (world) world.pointerLine = el; }} className="callout-line" aria-hidden="true" />
+            <Scramble as="p" className="tag" text={city ? `${city.name} now` : 'Weather now'} />
+            <p className="large"><Odometer value={weather?.temperature} /></p>
+            {weather && <p>Wind {weather.wind_speed.toFixed(1)} m/s, humidity {Math.round(weather.humidity)}%</p>}
+            {weatherError && <p role="alert" className="error">{weatherError}</p>}
+          </div>
+          <p className="home-about">
+            A pretrained forecasting model, fed with live weather history and scored against the simplest guess there is.
+          </p>
+          <a className="home-scroll" href="#predict">Scroll down to explore</a>
+        </section>
+
+        <Predict
+          city={city} weather={weather} weatherError={weatherError}
+          typicalMiss={info?.backtest?.predict['Chronos-3'].MAE} onEstimate={onEstimate}
+        />
+        <Forecast
+          city={city} hours={hours} onHours={setHours} data={forecast} {...forecastState}
+          onRetry={() => (city ? setCity({ ...city }) : setAttempt((a) => a + 1))}
+          active={Math.min(active, (forecast?.forecast.length ?? 1) - 1)} onActive={setActive}
+        />
+        <Compare
+          info={info} error={infoError} method={method} onMethod={setMethod} test={test}
+          onTest={(next) => {
+            setTest(next);
+            setMethod('Chronos-3');
+          }}
+        />
+      </main>
+
+      <footer>
+        <p>Weather data by <a href="https://open-meteo.com/">Open-Meteo</a>. Forecast model: <a href="https://huggingface.co/amazon/chronos-3-small">Amazon Chronos-3</a>.</p>
+      </footer>
+    </div>
+  );
+}

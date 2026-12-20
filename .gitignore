@@ -26,6 +26,7 @@ models/best_dl_model.h5
 models/deep_learning_model.h5
 output/
 logs/*.log
+data/*.parquet
 data/combined_weather_data.csv
 data/processed_weather_data.csv
 weather_data_combined_enhanced.csv
@@ -55,5 +56,4 @@ ml/*.csv
 
 # Keep metadata and important configs
 !models/metadata.json
-!models/dl_metadata.json
-!ml/city_attributes.csv
+!models/backtest.json

@@ -1,0 +1,131 @@
+{
+  "run_at": "2026-12-20T04:16:53.490422",
+  "model": "amazon/chronos-3-small",
+  "context_days": 90,
+  "covariates": [
+    "humidity",
+    "pressure",
+    "wind_speed"
+  ],
+  "horizon_hours": 48,
+  "cities": 41,
+  "windows": 345,
+  "from": "2026-11-21",
+  "to": "2026-12-19",
+  "results": {
+    "Chronos-3": {
+      "MAE": 1.5665845292345912,
+      "RMSE": 2.261974560896818,
+      "within_2c": 0.7301328502415458
+    },
+    "Same as yesterday": {
+      "MAE": 2.2254649758454104,
+      "RMSE": 3.1852904864535962,
+      "within_2c": 0.6091787439613526
+    },
+    "Classic ensemble": {
+      "MAE": 3.287950769703863,
+      "RMSE": 4.205190953715266,
+      "within_2c": 0.36684782608695654
+    }
+  },
+  "predict_hours": [
+    3,
+    12,
+    24
+  ],
+  "predict": {
+    "Chronos-3": {
+      "MAE": 1.0797669373848588,
+      "RMSE": 1.5471807888359712,
+      "within_2c": 0.8454106280193237
+    },
+    "XGBoost": {
+      "MAE": 2.716620944748466,
+      "RMSE": 3.548449459055802,
+      "within_2c": 0.46859903381642515
+    },
+    "Random Forest": {
+      "MAE": 3.091628263846174,
+      "RMSE": 4.100519476450723,
+      "within_2c": 0.43381642512077295
+    },
+    "Linear Regression": {
+      "MAE": 5.26295630309642,
+      "RMSE": 6.357667201373141,
+      "within_2c": 0.20579710144927535
+    },
+    "Classic ensemble": {
+      "MAE": 2.722092141347458,
+      "RMSE": 3.4460393422239446,
+      "within_2c": 0.4434782608695652
+    }
+  },
+  "selection": [
+    {
+      "model": "amazon/chronos-3-small",
+      "context_days": 30,
+      "covariates": [],
+      "MAE": 1.5493698770407498
+    },
+    {
+      "model": "amazon/chronos-3-small",
+      "context_days": 30,
+      "covariates": [
+        "humidity",
+        "pressure",
+        "wind_speed"
+      ],
+      "MAE": 1.5400351067520375
+    },
+    {
+      "model": "amazon/chronos-3-small",
+      "context_days": 90,
+      "covariates": [],
+      "MAE": 1.5313159934328338
+    },
+    {
+      "model": "amazon/chronos-3-small",
+      "context_days": 90,
+      "covariates": [
+        "humidity",
+        "pressure",
+        "wind_speed"
+      ],
+      "MAE": 1.4940230908008612
+    },
+    {
+      "model": "amazon/chronos-3-base",
+      "context_days": 30,
+      "covariates": [],
+      "MAE": 1.5545208133136232
+    },
+    {
+      "model": "amazon/chronos-3-base",
+      "context_days": 30,
+      "covariates": [
+        "humidity",
+        "pressure",
+        "wind_speed"
+      ],
+      "MAE": 1.5574684474405234
+    },
+    {
+      "model": "amazon/chronos-3-base",
+      "context_days": 90,
+      "covariates": [],
+      "MAE": 1.5244523648081758
+    },
+    {
+      "model": "amazon/chronos-3-base",
+      "context_days": 90,
+      "covariates": [
+        "humidity",
+        "pressure",
+        "wind_speed"
+      ],
+      "MAE": 1.5154354735239735
+    }
+  ],
+  "band_coverage": 0.7951086956521739
+}

@@ -4,13 +4,13 @@ Real-time weather API integration using OpenWeatherMap
 import requests
 from datetime import datetime
 from typing import Optional, Dict, Any
-from config.config import (
+from ml.config.config import (
     OPENWEATHER_API_KEY,
     OPENWEATHER_BASE_URL,
     OPENWEATHER_TIMEOUT,
     DEFAULT_CITIES
 )
-from utils.logger import setup_logger
+from ml.utils.logger import setup_logger
 
 logger = setup_logger(__name__)
 
