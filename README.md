@@ -123,7 +123,7 @@ Run `python -m ml.backtest` to measure again.
 ## How it works
 
 ```mermaid
-flowchart LR
+flowchart TD
     A[Open-Meteo<br>last 90 days] --> B[Flask API]
     B --> C[Chronos-3<br>with 80% range]
     B --> D[Classic models<br>to compare]
