@@ -125,11 +125,9 @@ Run `python -m ml.backtest` to measure again.
 ```mermaid
 flowchart LR
     A[Open-Meteo<br>last 90 days] --> B[Flask API]
-    B --> C[Chronos-3]
-    B --> D[Classic models]
-    C --> E[Forecast with<br>80% range]
-    D --> F[Comparison]
-    E & F --> G[3D page]
+    B --> C[Chronos-3<br>with 80% range]
+    B --> D[Classic models<br>to compare]
+    C & D --> E[3D page]
 ```
 
 [Chronos-3](https://huggingface.co/amazon/chronos-3-small) is a time-series model from Hugging Face. It is used as published, with no training on this data. Weather comes from [Open-Meteo](https://open-meteo.com/).
